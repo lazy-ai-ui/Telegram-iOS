@@ -516,8 +516,12 @@ public enum DeviceMetrics: CaseIterable, Equatable {
         case .iPhone16Pro, .iPhone16ProMax:
             size = CGSize(width: 126.0, height: 112.0 / 3.0)
             top = 41.0 / 3.0
-        case .iPhone18Pro, .iPhone18ProMax:
-            // Temporarily use the iPhone 16 Pro / Pro Max cutout geometry.
+        case .iPhone18Pro:
+            // Measured on the iPhone 18 Pro simulator (iOS 27.0): the island's edges cover a quarter of a pixel.
+            size = CGSize(width: 284.5 / 3.0, height: 110.5 / 3.0)
+            top = 41.75 / 3.0
+        case .iPhone18ProMax:
+            // Temporarily use the iPhone 16 Pro Max cutout geometry.
             size = CGSize(width: 126.0, height: 112.0 / 3.0)
             top = 41.0 / 3.0
         case .iPhoneAir:
