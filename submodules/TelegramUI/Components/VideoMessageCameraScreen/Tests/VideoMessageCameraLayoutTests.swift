@@ -107,4 +107,134 @@ final class VideoMessageCameraLayoutTests: XCTestCase {
         XCTAssertTrue(videoMessageCameraPreviewClaimsTouch(point: CGPoint(x: 184.5, y: 184.5), bounds: bounds, overInputPanel: false))
         XCTAssertFalse(videoMessageCameraPreviewClaimsTouch(point: CGPoint(x: 400.0, y: 10.0), bounds: bounds, overInputPanel: false))
     }
+
+    // MARK: - The teleprompter keeps every control where an ordinary recording has it
+
+    /// A phone in portrait, as the recording screen sees it.
+    private struct Phone {
+        let size: CGSize
+        let statusBarHeight: CGFloat
+        /// The home indicator's inset (the chat's resting bottom inset); also the screen's safe bottom inset.
+        let bottomInset: CGFloat
+        let keyboardHeight: CGFloat
+        /// The teleprompter's bottom plus its 8pt spacing (`ChatController.teleprompterTopInset`).
+        let teleprompterTopInset: CGFloat
+    }
+
+    // iPhone 18 Pro: the island expands from its cutout (top 41.75/3, height 110.5/3) to 186pt tall, so it ends at
+    // 199.9 and the circle keeps below 207.9.
+    private let iPhone18Pro = Phone(size: CGSize(width: 402.0, height: 874.0), statusBarHeight: 54.0, bottomInset: 20.0, keyboardHeight: 336.0, teleprompterTopInset: 41.75 / 3.0 + 186.0 + 8.0)
+    // iPhone SE (3rd generation), the smallest screen iOS 27 runs on: no island, so the teleprompter is a 161pt panel
+    // 4pt below the 20pt status bar, ending at 185.
+    private let iPhoneSE3 = Phone(size: CGSize(width: 375.0, height: 667.0), statusBarHeight: 20.0, bottomInset: 0.0, keyboardHeight: 260.0, teleprompterTopInset: 20.0 + 4.0 + 161.0 + 8.0)
+
+    /// The chat's input panel with one line, the height it has while recording (the timer and Cancel bar).
+    private let oneLinePanelHeight: CGFloat = 40.0
+
+    private struct Screen: Equatable {
+        var circle: CGRect
+        var flip: CGRect
+        var flash: CGRect
+        var pause: CGRect
+        var bar: CGRect
+        var send: CGRect
+    }
+
+    /// The recording screen once it has settled (the keyboard gone), given the input panel's frame the chat handed
+    /// over when recording began. The pause button, the bar and the send button are the chat panel's own, drawn around
+    /// its record button (the bar is the panel; the 110pt send circle and the 40pt pause button above it are where an
+    /// iPhone 18 Pro recording shows them, relative to the panel's top).
+    private func settledScreen(_ phone: Phone, handedOverPanelFrame: CGRect, teleprompter: Bool) -> Screen {
+        let containerHeight = videoMessageCameraContainerHeight(layoutHeight: phone.size.height, intrinsicBottomInset: phone.bottomInset, inputHeight: 0.0, additionalBottomInset: 0.0, inputPanelFrame: handedOverPanelFrame, hasInputNode: false)
+        var circle = videoMessageCameraPhonePreviewFrame(layoutSize: phone.size, statusBarHeight: phone.statusBarHeight, inputHeight: 0.0, bandMinX: 0.0, bandMaxX: phone.size.width)
+        if teleprompter {
+            let panelTop = videoMessageCameraRestingPanelTop(layoutHeight: phone.size.height, intrinsicBottomInset: phone.bottomInset, inputPanelHeight: handedOverPanelFrame.height)
+            circle = videoMessageCameraPreviewFrameBelowTopContent(frame: circle, minY: phone.teleprompterTopInset, maxY: panelTop - 20.0)
+        }
+        let buttonSize = CGSize(width: 40.0, height: 40.0)
+        let sideInset = videoMessageCameraLeadingControlSideInset(safeBottomInset: phone.bottomInset, inputHeight: 0.0)
+        let centers = videoMessageCameraLeadingControlCenters(containerHeight: containerHeight, sideInset: sideInset, flipSize: buttonSize, flashSize: buttonSize)
+        let square = { (center: CGPoint, side: CGFloat) in CGRect(x: center.x - side / 2.0, y: center.y - side / 2.0, width: side, height: side) }
+
+        // The chat lays its panel out by itself, at rest above the bottom inset.
+        let panelTop = phone.size.height - phone.bottomInset - 8.0 - oneLinePanelHeight
+        let recordButtonCenter = CGPoint(x: phone.size.width - 40.0, y: panelTop + 25.5)
+        return Screen(
+            circle: circle,
+            flip: square(centers.flip, 40.0),
+            flash: square(centers.flash, 40.0),
+            pause: square(CGPoint(x: recordButtonCenter.x - 12.0, y: recordButtonCenter.y - 104.0), 40.0),
+            bar: CGRect(x: 8.0, y: panelTop, width: phone.size.width - 16.0, height: oneLinePanelHeight),
+            send: square(recordButtonCenter, 110.0)
+        )
+    }
+
+    /// An ordinary recording starts from the empty composer, its panel resting at the bottom.
+    private func ordinaryRecording(_ phone: Phone) -> Screen {
+        let panelFrame = CGRect(x: 0.0, y: phone.size.height - phone.bottomInset - 8.0 - oneLinePanelHeight, width: phone.size.width, height: oneLinePanelHeight)
+        return settledScreen(phone, handedOverPanelFrame: panelFrame, teleprompter: false)
+    }
+
+    /// The teleprompter starts with the keyboard up and the script in the composer. The chat empties the composer and
+    /// lays the panel out before it hands its frame over: one line, still above the keyboard.
+    private func teleprompterRecording(_ phone: Phone) -> Screen {
+        let panelFrame = CGRect(x: 0.0, y: phone.size.height - phone.keyboardHeight - 8.0 - oneLinePanelHeight, width: phone.size.width, height: oneLinePanelHeight)
+        return settledScreen(phone, handedOverPanelFrame: panelFrame, teleprompter: true)
+    }
+
+    private func assertOnlyCircleMoves(_ phone: Phone, file: StaticString = #filePath, line: UInt = #line) {
+        let ordinary = ordinaryRecording(phone)
+        let teleprompter = teleprompterRecording(phone)
+        XCTAssertEqual(teleprompter.flip, ordinary.flip, "flip", file: file, line: line)
+        XCTAssertEqual(teleprompter.flash, ordinary.flash, "flash", file: file, line: line)
+        XCTAssertEqual(teleprompter.pause, ordinary.pause, "pause", file: file, line: line)
+        XCTAssertEqual(teleprompter.bar, ordinary.bar, "recording bar", file: file, line: line)
+        XCTAssertEqual(teleprompter.send, ordinary.send, "send", file: file, line: line)
+        // The flip and flash buttons stand just above the bar, as in an ordinary recording.
+        XCTAssertEqual(teleprompter.flip.maxY, teleprompter.bar.minY - 8.0, file: file, line: line)
+
+        // The circle starts below the teleprompter and overlaps none of the controls.
+        XCTAssertGreaterThanOrEqual(teleprompter.circle.minY, phone.teleprompterTopInset, file: file, line: line)
+        for (name, control) in [("flip", teleprompter.flip), ("flash", teleprompter.flash), ("pause", teleprompter.pause), ("recording bar", teleprompter.bar)] {
+            XCTAssertFalse(circle(teleprompter.circle, overlaps: control), "circle over \(name)", file: file, line: line)
+        }
+        XCTAssertFalse(circle(teleprompter.circle, overlapsCircle: teleprompter.send), "circle over send", file: file, line: line)
+    }
+
+    private func circle(_ circle: CGRect, overlaps rect: CGRect) -> Bool {
+        let x = min(max(circle.midX, rect.minX), rect.maxX)
+        let y = min(max(circle.midY, rect.minY), rect.maxY)
+        return hypot(x - circle.midX, y - circle.midY) < circle.width / 2.0
+    }
+
+    private func circle(_ circle: CGRect, overlapsCircle other: CGRect) -> Bool {
+        return hypot(other.midX - circle.midX, other.midY - circle.midY) < (circle.width + other.width) / 2.0
+    }
+
+    func testTeleprompterMovesOnlyTheCircleOnIPhone18Pro() {
+        assertOnlyCircleMoves(iPhone18Pro)
+        // On the simulator the flip button's glass circle spans 757.5 to 797.5 in both recordings (its panel is half a
+        // point taller than the nominal 40).
+        XCTAssertEqual(teleprompterRecording(iPhone18Pro).flip, CGRect(x: 26.0, y: 758.0, width: 40.0, height: 40.0))
+        let circle = teleprompterRecording(iPhone18Pro).circle
+        XCTAssertEqual(circle.size, CGSize(width: 369.0, height: 369.0))
+        // Centred, floored to the screen's pixels.
+        XCTAssertEqual(circle.minX, floorToScreenPixels(16.5))
+        XCTAssertEqual(circle.minY, 207.92, accuracy: 0.01)
+    }
+
+    func testTeleprompterMovesOnlyTheCircleOnIPhoneSE() {
+        assertOnlyCircleMoves(iPhoneSE3)
+        XCTAssertEqual(teleprompterRecording(iPhoneSE3).circle, CGRect(x: 12.0, y: 193.0, width: 351.0, height: 351.0))
+    }
+
+    // The bug: the chat handed over the panel as it was with the script (here 8 lines, 196pt), and the flip and flash
+    // buttons stood that much higher, right under the circle.
+    func testScriptPanelHeightWouldLiftTheButtons() {
+        for phone in [iPhone18Pro, iPhoneSE3] {
+            let scriptPanel = CGRect(x: 0.0, y: phone.size.height - phone.keyboardHeight - 8.0 - 196.0, width: phone.size.width, height: 196.0)
+            let lifted = settledScreen(phone, handedOverPanelFrame: scriptPanel, teleprompter: true)
+            XCTAssertEqual(lifted.flip.minY, ordinaryRecording(phone).flip.minY - (196.0 - oneLinePanelHeight))
+        }
+    }
 }

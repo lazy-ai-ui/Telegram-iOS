@@ -74,3 +74,46 @@ func videoMessageCameraPreviewClaimsTouch(point: CGPoint, bounds: CGRect, overIn
     let dy = point.y - bounds.midY
     return dx * dx + dy * dy <= radius * radius
 }
+
+/// Where the chat's input panel rests at the bottom of the screen, with neither a keyboard nor an input node: the
+/// chat keeps it 8pt above the bottom inset.
+func videoMessageCameraRestingPanelTop(layoutHeight: CGFloat, intrinsicBottomInset: CGFloat, inputPanelHeight: CGFloat) -> CGFloat {
+    return layoutHeight - intrinsicBottomInset - inputPanelHeight - 8.0
+}
+
+/// The height of the screen's container, which ends where the chat's input panel begins: the panel's top as it was
+/// when recording began, or, once the keyboard that panel stood on is gone, where the panel rests without it. The
+/// teleprompter opens with the keyboard up, so it always ends up in the second case, and gets the frame an ordinary
+/// recording has only as long as the chat hands over the panel's one-line frame, not the one it had with the script.
+func videoMessageCameraContainerHeight(layoutHeight: CGFloat, intrinsicBottomInset: CGFloat, inputHeight: CGFloat, additionalBottomInset: CGFloat, inputPanelFrame: CGRect, hasInputNode: Bool) -> CGFloat {
+    if inputPanelFrame.minY < layoutHeight - 100.0 && inputHeight.isZero && !hasInputNode && additionalBottomInset.isZero {
+        return videoMessageCameraRestingPanelTop(layoutHeight: layoutHeight, intrinsicBottomInset: intrinsicBottomInset, inputPanelHeight: inputPanelFrame.height)
+    }
+    return inputPanelFrame.minY
+}
+
+/// The phone placement of the round preview: as wide as the band allows (369pt at most), its centre at 40% of the
+/// height above the keyboard, and not above `statusBarHeight` (24pt without one).
+func videoMessageCameraPhonePreviewFrame(layoutSize: CGSize, statusBarHeight: CGFloat?, inputHeight: CGFloat, bandMinX: CGFloat, bandMaxX: CGFloat) -> CGRect {
+    let bandWidth = bandMaxX - bandMinX
+    let side = min(369.0, bandWidth - 24.0)
+    let availableHeight = layoutSize.height - inputHeight
+    return CGRect(origin: CGPoint(x: bandMinX + floorToScreenPixels((bandWidth - side) / 2.0), y: max(statusBarHeight ?? 0.0 + 24.0, availableHeight * 0.4 - side / 2.0)), size: CGSize(width: side, height: side))
+}
+
+/// The flip and flash buttons' distance from the left edge: wider without a keyboard on a screen without a home
+/// indicator.
+func videoMessageCameraLeadingControlSideInset(safeBottomInset: CGFloat, inputHeight: CGFloat) -> CGFloat {
+    var sideInset: CGFloat = 8.0
+    if safeBottomInset <= 32.0 && inputHeight == 0.0 {
+        sideInset += 18.0
+    }
+    return sideInset
+}
+
+/// The flip button, then the flash button 11pt to its right, both 8pt above the bottom of the container.
+func videoMessageCameraLeadingControlCenters(containerHeight: CGFloat, sideInset: CGFloat, flipSize: CGSize, flashSize: CGSize) -> (flip: CGPoint, flash: CGPoint) {
+    let flip = CGPoint(x: flipSize.width / 2.0 + sideInset, y: containerHeight - flipSize.height / 2.0 - 8.0)
+    let flash = CGPoint(x: flipSize.width + sideInset + flashSize.width / 2.0 + 11.0, y: containerHeight - flashSize.height / 2.0 - 8.0)
+    return (flip, flash)
+}

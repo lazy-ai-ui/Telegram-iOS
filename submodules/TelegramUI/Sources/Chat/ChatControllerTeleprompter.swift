@@ -120,6 +120,9 @@ extension ChatControllerImpl {
         self.updateChatPresentationInterfaceState(transition: .immediate, interactive: true, {
             $0.updatedInterfaceState { $0.withUpdatedComposeInputState(ChatTextInputState()) }
         })
+        // The recorder takes the input panel's frame once, right after this: lay the emptied panel out now, so the
+        // recorder's controls are placed for the one-line panel of an ordinary recording, not for the script.
+        self.requestLayout(transition: .immediate)
     }
 
     /// How far down the expanded island covers the screen during a teleprompter recording, with spacing; 0 without one.

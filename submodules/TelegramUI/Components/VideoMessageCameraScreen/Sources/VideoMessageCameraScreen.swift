@@ -560,10 +560,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             let state = context.state
             let availableSize = context.component.containerSize
             
-            var sideInset: CGFloat = 8.0
-            if component.safeInsets.bottom <= 32.0 && environment.inputHeight == 0.0 {
-                sideInset += 18.0
-            }
+            let sideInset = videoMessageCameraLeadingControlSideInset(safeBottomInset: component.safeInsets.bottom, inputHeight: environment.inputHeight)
             
             state.cameraState = component.cameraState
             
@@ -658,13 +655,14 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                     transition: context.transition
                 )
                 
+                let flipButtonCenter = videoMessageCameraLeadingControlCenters(containerHeight: availableSize.height, sideInset: sideInset, flipSize: flipButton.size, flashSize: .zero).flip
                 context.add(flipButtonBackground
-                    .position(CGPoint(x: flipButton.size.width / 2.0 + sideInset, y: availableSize.height - flipButton.size.height / 2.0 - 8.0))
+                    .position(flipButtonCenter)
                     .appear(.default(scale: true, alpha: true))
                     .disappear(.default(scale: true, alpha: true))
                 )
                 context.add(flipButton
-                    .position(CGPoint(x: flipButton.size.width / 2.0 + sideInset, y: availableSize.height - flipButton.size.height / 2.0 - 8.0))
+                    .position(flipButtonCenter)
                     .appear(.default(scale: true, alpha: true))
                     .disappear(.default(scale: true, alpha: true))
                 )
@@ -737,14 +735,15 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                         transition: .immediate
                     )
                     
+                    let flashButtonCenter = videoMessageCameraLeadingControlCenters(containerHeight: availableSize.height, sideInset: sideInset, flipSize: flipButton.size, flashSize: flashButton.size).flash
                     context.add(flashButtonBackground
-                        .position(CGPoint(x: flipButton.size.width + sideInset + flashButton.size.width / 2.0 + 11.0, y: availableSize.height - flashButton.size.height / 2.0 - 8.0))
+                        .position(flashButtonCenter)
                         .appear(.default(scale: true, alpha: true))
                         .disappear(.default(scale: true, alpha: true))
                     )
                     
                     context.add(flashButton
-                        .position(CGPoint(x: flipButton.size.width + sideInset + flashButton.size.width / 2.0 + 11.0, y: availableSize.height - flashButton.size.height / 2.0 - 8.0))
+                        .position(flashButtonCenter)
                         .appear(.default(scale: true, alpha: true))
                         .disappear(.default(scale: true, alpha: true))
                     )
@@ -1619,11 +1618,8 @@ public class VideoMessageCameraScreen: ViewController {
                 self.didAppear()
             }
 
-            var backgroundFrame = CGRect(origin: .zero, size: CGSize(width: layout.size.width, height: controller.inputPanelFrame.0.minY))
+            let backgroundFrame = CGRect(origin: .zero, size: CGSize(width: layout.size.width, height: videoMessageCameraContainerHeight(layoutHeight: layout.size.height, intrinsicBottomInset: layout.intrinsicInsets.bottom, inputHeight: layout.inputHeight ?? 0.0, additionalBottomInset: layout.additionalInsets.bottom, inputPanelFrame: controller.inputPanelFrame.0, hasInputNode: controller.inputPanelFrame.1)))
             let actualBackgroundFrame = CGRect(origin: .zero, size: CGSize(width: layout.size.width, height: layout.size.height))
-            if backgroundFrame.maxY < layout.size.height - 100.0 && (layout.inputHeight ?? 0.0).isZero && !controller.inputPanelFrame.1 && layout.additionalInsets.bottom.isZero {
-                backgroundFrame = CGRect(origin: .zero, size: CGSize(width: layout.size.width, height: layout.size.height - layout.intrinsicInsets.bottom - controller.inputPanelFrame.0.height - 8.0))
-            }
                         
             transition.setPosition(view: self.backgroundView, position: actualBackgroundFrame.center)
             transition.setBounds(view: self.backgroundView, bounds: CGRect(origin: .zero, size: actualBackgroundFrame.size))
@@ -1652,7 +1648,7 @@ public class VideoMessageCameraScreen: ViewController {
                     previewFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((layout.size.width - previewSide) / 2.0), y: max(layout.statusBarHeight ?? 0.0 + 24.0, availableHeight * 0.2 - previewSide / 2.0)), size: CGSize(width: previewSide, height: previewSide))
                 }
             } else {
-                previewFrame = CGRect(origin: CGPoint(x: previewBandInsets.left + floorToScreenPixels((previewBandWidth - previewSide) / 2.0), y: max(layout.statusBarHeight ?? 0.0 + 24.0, availableHeight * 0.4 - previewSide / 2.0)), size: CGSize(width: previewSide, height: previewSide))
+                previewFrame = videoMessageCameraPhonePreviewFrame(layoutSize: layout.size, statusBarHeight: layout.statusBarHeight, inputHeight: layout.inputHeight ?? 0.0, bandMinX: previewBandInsets.left, bandMaxX: layout.size.width - previewBandInsets.right)
                 // iPhone Duo: the folded screen is too short for the phone placement above a keyboard.
                 if layout.reservedCorners != .none {
                     previewFrame = videoMessageCameraPreviewFrameAbovePanel(frame: previewFrame, bandMinX: previewBandInsets.left, bandMaxX: layout.size.width - previewBandInsets.right, topY: max(layout.statusBarHeight ?? 0.0, layout.safeInsets.top) + 12.0, panelTop: backgroundFrame.maxY)
@@ -1661,7 +1657,7 @@ public class VideoMessageCameraScreen: ViewController {
             if controller.topContentInset > 0.0 {
                 // The panel's place without the keyboard, which is on its way out: the first layouts still report it, and
                 // the circle must not shrink to them.
-                let panelTop = layout.size.height - layout.intrinsicInsets.bottom - controller.inputPanelFrame.0.height - 8.0
+                let panelTop = videoMessageCameraRestingPanelTop(layoutHeight: layout.size.height, intrinsicBottomInset: layout.intrinsicInsets.bottom, inputPanelHeight: controller.inputPanelFrame.0.height)
                 previewFrame = videoMessageCameraPreviewFrameBelowTopContent(frame: previewFrame, minY: controller.topContentInset, maxY: panelTop - 20.0)
             }
             if !self.animatingIn {
