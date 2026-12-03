@@ -1627,6 +1627,12 @@ public class VideoMessageCameraScreen: ViewController {
                     previewFrame = videoMessageCameraPreviewFrameAbovePanel(frame: previewFrame, bandMinX: previewBandInsets.left, bandMaxX: layout.size.width - previewBandInsets.right, topY: max(layout.statusBarHeight ?? 0.0, layout.safeInsets.top) + 12.0, panelTop: backgroundFrame.maxY)
                 }
             }
+            if controller.topContentInset > 0.0 {
+                // The panel's place without the keyboard, which is on its way out: the first layouts still report it, and
+                // the circle must not shrink to them.
+                let panelTop = layout.size.height - layout.intrinsicInsets.bottom - controller.inputPanelFrame.0.height - 8.0
+                previewFrame = videoMessageCameraPreviewFrameBelowTopContent(frame: previewFrame, minY: controller.topContentInset, maxY: panelTop - 20.0)
+            }
             if !self.animatingIn {
                 transition.setFrame(view: self.previewContainerView, frame: previewFrame)
                 transition.setFrame(view: self.previewContainerContentView, frame: CGRect(origin: CGPoint(), size: previewFrame.size))
@@ -1798,6 +1804,10 @@ public class VideoMessageCameraScreen: ViewController {
     private let micLevelValue = ValuePromise<Float>(0.0)
     private let durationValue = ValuePromise<TimeInterval>(0.0)
     public let recordingStatus: RecordingStatus
+
+    /// How far from the screen's top content above this screen reaches; the round preview stays below it. Set before
+    /// the screen is presented.
+    public var topContentInset: CGFloat = 0.0
 
     public var onStop: () -> Void = {
     }

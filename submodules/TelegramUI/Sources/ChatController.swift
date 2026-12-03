@@ -545,6 +545,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     var beginMediaRecordingRequestId: Int = 0
     var lockMediaRecordingRequestId: Int?
+    var teleprompterSession: ChatTeleprompterSession?
     
     var updateSlowmodeStatusDisposable = MetaDisposable()
     var updateSlowmodeStatusTimerValue: Int32?
@@ -6741,6 +6742,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         if strongSelf.lockMediaRecordingRequestId == strongSelf.beginMediaRecordingRequestId {
                             videoRecorder.lockVideoRecording()
                         }
+                        strongSelf.presentTeleprompterIsland()
+                    } else {
+                        strongSelf.finishTeleprompterRecording()
                     }
                     strongSelf.updateDownButtonVisibility()
                     
@@ -8514,6 +8518,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             interfaceState = interfaceState.withUpdatedHistoryScrollState(scrollState)
         }
         interfaceState = interfaceState.withUpdatedInputLanguage(self.chatDisplayNode.currentTextInputLanguage)
+        if let teleprompterSession = self.teleprompterSession, teleprompterSession.holdsInput {
+            // The script is still the draft until it is sent.
+            interfaceState = interfaceState.withUpdatedComposeInputState(teleprompterSession.inputState)
+        }
         let _ = ChatInterfaceState.update(engine: self.context.engine, peerId: peerId, threadId: threadId, { _ in
             return interfaceState
         }).startStandalone()

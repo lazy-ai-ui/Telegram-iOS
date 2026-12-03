@@ -306,7 +306,10 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                         return nil
                     }
                     return makeRichTextSendPreview(context: selfController.context, content: selfController.presentationInterfaceState.interfaceState.composeInputState.content, mediaPreview: mediaPreview)
-                }()
+                }(),
+                videoPrompter: selfController.canStartVideoPrompter ? { [weak selfController] in
+                    selfController?.startVideoPrompter()
+                } : nil
             )
             selfController.sendMessageActionsController = controller
             if layout.isNonExclusive {

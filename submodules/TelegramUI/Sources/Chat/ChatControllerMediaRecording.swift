@@ -148,6 +148,8 @@ extension ChatControllerImpl {
     
     func requestVideoRecorder() {
         if self.videoRecorderValue == nil {
+            self.prepareTeleprompterRecording()
+            
             if let currentInputPanelFrame = self.chatDisplayNode.currentInputPanelFrame() {
                 if self.recorderFeedback == nil {
                     self.recorderFeedback = HapticFeedback()
@@ -193,6 +195,8 @@ extension ChatControllerImpl {
                             return
                         }
                         
+                        self.teleprompterSession?.sent()
+                        
                         let replyMessageSubject = self.presentationInterfaceState.interfaceState.replyMessageSubject
                         let correlationId = Int64.random(in: 0 ..< Int64.max)
                         message = message
@@ -235,6 +239,7 @@ extension ChatControllerImpl {
                         self.sendMessages(transformedMessages)
                     }
                 )
+                controller.topContentInset = self.teleprompterTopInset
                 controller.onResume = { [weak self] in
                     guard let self else {
                         return
@@ -416,6 +421,7 @@ extension ChatControllerImpl {
                 switch updatedAction {
                 case .preview, .pause:
                     if videoRecorderValue.stopVideoRecording() {
+                        self.teleprompterSession?.setIsPaused(true)
                         self.recorderDataDisposable.set((videoRecorderValue.takenRecordedData()
                         |> deliverOnMainQueue).startStrict(next: { [weak self] data in
                             if let strongSelf = self, let data = data {
@@ -484,6 +490,7 @@ extension ChatControllerImpl {
         self.context.sharedContext.mediaManager.playlistControl(.playback(.pause), type: nil)
         
         if let videoRecorderValue = self.videoRecorderValue {
+            self.teleprompterSession?.setIsPaused(false)
             self.updateChatPresentationInterfaceState(animated: true, interactive: true, {
                 $0.updatedInputTextPanelState { panelState in
                     let recordingStatus = videoRecorderValue.recordingStatus

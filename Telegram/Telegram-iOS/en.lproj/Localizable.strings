@@ -12475,6 +12475,7 @@ Sorry for the inconvenience.";
 "BusinessLink.AlertTextLimitText" = "The message text limit is 4096 characters";
 
 "Chat.SendMessageMenu.EditMessage" = "Edit Message";
+"Chat.SendMessageMenu.VideoPrompter" = "Video Prompter";
 
 "Story.ViewLink" = "Open Link";
 

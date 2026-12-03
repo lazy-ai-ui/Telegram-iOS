@@ -19,6 +19,17 @@ func videoMessageCameraPreviewFrameAbovePanel(frame: CGRect, bandMinX: CGFloat, 
     return CGRect(origin: CGPoint(x: x, y: maxY - side), size: CGSize(width: side, height: side))
 }
 
+/// The round preview kept below content that covers the top of the screen down to `minY` (the teleprompter): it moves
+/// down as little as needed, and shrinks, centred where it was, only when it would then reach below `maxY`. A circle
+/// that already starts below the content keeps `frame`.
+func videoMessageCameraPreviewFrameBelowTopContent(frame: CGRect, minY: CGFloat, maxY: CGFloat) -> CGRect {
+    if frame.minY >= minY {
+        return frame
+    }
+    let side = max(0.0, min(frame.width, maxY - minY))
+    return CGRect(origin: CGPoint(x: frame.minX + floorToScreenPixels((frame.width - side) / 2.0), y: minY), size: CGSize(width: side, height: side))
+}
+
 /// The part of the right edge the trailing buttons' column in the rows `minY..maxY` keeps clear of: on iPhone Duo the
 /// side strip where its corner block reaches the rows (folded portrait's status corner is 170pt tall, so the view-once
 /// button above a bot keyboard's panel would sit under the clock), else none, as before on every other device.

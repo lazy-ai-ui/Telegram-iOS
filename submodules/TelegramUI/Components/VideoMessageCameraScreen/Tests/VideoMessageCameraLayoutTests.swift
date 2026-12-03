@@ -38,6 +38,26 @@ final class VideoMessageCameraLayoutTests: XCTestCase {
         XCTAssertEqual(frame, phoneFrame)
     }
 
+    // iPhone 18 Pro (402x874) without a keyboard: the 369pt circle from y 165.1 starts above the teleprompter's
+    // bottom (208 with the 8pt spacing below the 186pt island). It moves down and keeps its size, well above the panel at 764.
+    func testCircleMovesBelowTopContent() {
+        let phoneFrame = CGRect(x: 16.5, y: 165.1, width: 369.0, height: 369.0)
+        let frame = videoMessageCameraPreviewFrameBelowTopContent(frame: phoneFrame, minY: 208.0, maxY: 764.0)
+        XCTAssertEqual(frame, CGRect(x: 16.5, y: 208.0, width: 369.0, height: 369.0))
+    }
+
+    // Without room for the whole circle below the content it shrinks, centred where it was.
+    func testCircleShrinksBelowTopContentOnShortScreen() {
+        let phoneFrame = CGRect(x: 16.0, y: 62.0, width: 368.0, height: 368.0)
+        let frame = videoMessageCameraPreviewFrameBelowTopContent(frame: phoneFrame, minY: 208.0, maxY: 508.0)
+        XCTAssertEqual(frame, CGRect(x: 50.0, y: 208.0, width: 300.0, height: 300.0))
+    }
+
+    func testCircleBelowTopContentIsUnchanged() {
+        let phoneFrame = CGRect(x: 16.5, y: 220.0, width: 369.0, height: 369.0)
+        XCTAssertEqual(videoMessageCameraPreviewFrameBelowTopContent(frame: phoneFrame, minY: 208.0, maxY: 764.0), phoneFrame)
+    }
+
     // Above a bot keyboard's panel (top 272) the view-once button while recording (rows 122..162), and the column of
     // view-once and record-more in the preview (rows 157..250), reach the status corner: the column keeps clear of the
     // strip, both buttons together. Lower down, below the corner (rows 450..540, no keyboard), it stays in the strip.

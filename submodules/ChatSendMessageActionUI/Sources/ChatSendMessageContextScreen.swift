@@ -98,6 +98,7 @@ final class ChatSendMessageContextScreenComponent: Component {
     let availableMessageEffects: AvailableMessageEffects?
     let isPremium: Bool
     let richTextPreview: ChatSendMessageContextScreenRichTextPreview?
+    let videoPrompter: (() -> Void)?
 
     init(
         initialData: ChatSendMessageContextScreen.InitialData,
@@ -119,7 +120,8 @@ final class ChatSendMessageContextScreenComponent: Component {
         reactionItems: [ReactionItem]?,
         availableMessageEffects: AvailableMessageEffects?,
         isPremium: Bool,
-        richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil
+        richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil,
+        videoPrompter: (() -> Void)? = nil
     ) {
         self.initialData = initialData
         self.context = context
@@ -141,6 +143,7 @@ final class ChatSendMessageContextScreenComponent: Component {
         self.availableMessageEffects = availableMessageEffects
         self.isPremium = isPremium
         self.richTextPreview = richTextPreview
+        self.videoPrompter = videoPrompter
     }
 
     static func ==(lhs: ChatSendMessageContextScreenComponent, rhs: ChatSendMessageContextScreenComponent) -> Bool {
@@ -615,6 +618,24 @@ final class ChatSendMessageContextScreenComponent: Component {
                             )
                             
                             component.schedule(sendParameters)
+                            self.environment?.controller()?.dismiss()
+                        }
+                    )))
+                }
+                if component.videoPrompter != nil && textString.length != 0 {
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("videoPrompter"),
+                        text: environment.strings.Chat_SendMessageMenu_VideoPrompter,
+                        icon: { theme in
+                            // The input panel's 30pt icon, at the menu icons' 24pt.
+                            return generateTintedImage(image: generateScaledImage(image: UIImage(bundleImageName: "Chat/Input/Text/IconVideo"), size: CGSize(width: 24.0, height: 24.0), opaque: false), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, _ in
+                            guard let self, let component = self.component else {
+                                return
+                            }
+                            self.animateOutToEmpty = true
+                            
+                            component.videoPrompter?()
                             self.environment?.controller()?.dismiss()
                         }
                     )))
@@ -1517,7 +1538,8 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
         reactionItems: [ReactionItem]?,
         availableMessageEffects: AvailableMessageEffects?,
         isPremium: Bool,
-        richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil
+        richTextPreview: ChatSendMessageContextScreenRichTextPreview? = nil,
+        videoPrompter: (() -> Void)? = nil
     ) {
         self.context = context
 
@@ -1543,7 +1565,8 @@ public class ChatSendMessageContextScreen: ViewControllerComponentContainer, Cha
                 reactionItems: reactionItems,
                 availableMessageEffects: availableMessageEffects,
                 isPremium: isPremium,
-                richTextPreview: richTextPreview
+                richTextPreview: richTextPreview,
+                videoPrompter: videoPrompter
             ),
             navigationBarAppearance: .none,
             statusBarStyle: .none,
