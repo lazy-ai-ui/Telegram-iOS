@@ -19,6 +19,9 @@ func videoMessageCameraPreviewFrameAbovePanel(frame: CGRect, bandMinX: CGFloat, 
     return CGRect(origin: CGPoint(x: x, y: maxY - side), size: CGSize(width: side, height: side))
 }
 
+/// How long after content opening at the top of the screen (the teleprompter) the round preview starts to come in.
+let videoMessageCameraPreviewDelayBelowTopContent: Double = 0.12
+
 /// The round preview kept below content that covers the top of the screen down to `minY` (the teleprompter): it moves
 /// down as little as needed, and shrinks, centred where it was, only when it would then reach below `maxY`. A circle
 /// that already starts below the content keeps `frame`.

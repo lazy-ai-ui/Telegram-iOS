@@ -1212,11 +1212,42 @@ public class VideoMessageCameraScreen: ViewController {
             let targetPosition = self.previewContainerView.center
             self.previewContainerView.center = CGPoint(x: targetPosition.x, y: self.frame.height + self.previewContainerView.frame.height / 2.0)
             
-            UIView.animate(withDuration: 0.5, delay: 0.0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.2, animations: {
+            // Below content that opens at the top of the screen (the teleprompter), the circle follows it a moment
+            // later, so that the two motions read as two. The delay counts from the commit, like the teleprompter's own:
+            // this screen holds the main thread for a few hundred milliseconds before it, which uses up a delay counted
+            // from now (`UIView.animate(delay:)`) and starts the circle together with the surface.
+            if (self.controller?.topContentInset ?? 0.0) > 0.0 {
+                let startPosition = self.previewContainerView.center
                 self.previewContainerView.center = targetPosition
-            }, completion: { [weak self] _ in
-                self?.animatingIn = false
-            })
+                let angularFrequency = 2.0 * Double.pi / 0.5
+                let spring = CASpringAnimation(keyPath: "position.y")
+                spring.mass = 1.0
+                spring.stiffness = CGFloat(angularFrequency * angularFrequency)
+                spring.damping = CGFloat(2.0 * 0.8 * angularFrequency)
+                spring.initialVelocity = 0.2
+                spring.fromValue = (startPosition.y - targetPosition.y) as NSNumber
+                spring.toValue = 0.0 as NSNumber
+                spring.isAdditive = true
+                spring.duration = spring.settlingDuration
+                spring.beginTime = videoMessageCameraPreviewDelayBelowTopContent
+                spring.fillMode = .backwards
+                let group = CAAnimationGroup()
+                group.animations = [spring]
+                group.duration = videoMessageCameraPreviewDelayBelowTopContent + spring.duration
+                group.speed = Float(1.0 / UIView.animationDurationFactor())
+                CATransaction.begin()
+                CATransaction.setCompletionBlock({ [weak self] in
+                    self?.animatingIn = false
+                })
+                self.previewContainerView.layer.add(group, forKey: "teleprompterAnimateIn")
+                CATransaction.commit()
+            } else {
+                UIView.animate(withDuration: 0.5, delay: 0.0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.2, animations: {
+                    self.previewContainerView.center = targetPosition
+                }, completion: { [weak self] _ in
+                    self?.animatingIn = false
+                })
+            }
             
             if let view = self.componentHost.view {
                 view.layer.animateAlpha(from: 0.1, to: 1.0, duration: 0.25)

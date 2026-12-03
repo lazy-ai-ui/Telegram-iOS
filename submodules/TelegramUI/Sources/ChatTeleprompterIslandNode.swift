@@ -60,6 +60,72 @@ private let teleprompterButtonInset: CGFloat = 20.0
 private let teleprompterTextSideInset: CGFloat = 80.0
 private let teleprompterPointsPerSecond: CGFloat = 28.0
 private let teleprompterSettleDelay: Double = 0.6
+
+/// A damped spring that starts after `delay`, with the closed-form timing of a `CASpringAnimation` (mass 1, from rest).
+struct ChatTeleprompterSpring {
+    let response: Double
+    let dampingRatio: Double
+    let delay: Double
+
+    /// The fraction of the way from start to end at `t` seconds after it starts (above 1 while it overshoots).
+    func progress(at t: Double) -> Double {
+        let angularFrequency = 2.0 * Double.pi / self.response
+        let decay = self.dampingRatio * angularFrequency
+        let dampedFrequency = angularFrequency * (1.0 - self.dampingRatio * self.dampingRatio).squareRoot()
+        return 1.0 - exp(-decay * t) * (cos(dampedFrequency * t) + decay / dampedFrequency * sin(dampedFrequency * t))
+    }
+
+    /// When it first reaches `fraction` of the way.
+    func time(toReach fraction: Double) -> Double {
+        var t = 0.0
+        while t < 2.0 && self.progress(at: t) < fraction {
+            t += 0.001
+        }
+        return t
+    }
+
+    /// When it stays within 0.4% of its end: half a point over the surface's height.
+    var settlingTime: Double {
+        var t = 2.0
+        while t > 0.0 && abs(self.progress(at: t) - 1.0) < 0.004 {
+            t -= 0.001
+        }
+        return t
+    }
+}
+
+/// Opening: wider first, then taller, each with a slight bounce (2.8% of the way at this damping).
+private let teleprompterExpandWidthSpring = ChatTeleprompterSpring(response: 0.42, dampingRatio: 0.75, delay: 0.0)
+private let teleprompterExpandHeightSpring = ChatTeleprompterSpring(response: 0.5, dampingRatio: 0.75, delay: 0.05)
+/// Closing, after the script has faded: the same in reverse, shorter first, then narrower.
+private let teleprompterCollapseHeightSpring = ChatTeleprompterSpring(response: 0.42, dampingRatio: 0.75, delay: 0.08)
+private let teleprompterCollapseWidthSpring = ChatTeleprompterSpring(response: 0.5, dampingRatio: 0.75, delay: 0.13)
+/// The script appears once the surface's height is this far open, rising from this far below its place.
+private let teleprompterTextAppearFraction: Double = 0.6
+private let teleprompterTextAppearOffset: CGFloat = 5.0
+private let teleprompterTextDisappearDuration: Double = 0.1
+
+/// Adds `animation` to start `delay` seconds after the transaction it is added in commits. A delay set as an absolute
+/// `beginTime` counts from the call instead, and is used up while the main thread is held before the commit: the camera
+/// screen presented together with the surface holds it for a few hundred milliseconds. A group without a `beginTime`
+/// starts at the commit, and its child's `beginTime` is relative to it.
+func teleprompterAddAnimation(_ animation: CAAnimation, to layer: CALayer, key: String, delay: Double) {
+    let durationFactor = UIView.animationDurationFactor()
+    guard delay > 0.0 else {
+        animation.speed = Float(1.0 / durationFactor)
+        layer.add(animation, forKey: key)
+        return
+    }
+    animation.beginTime = delay
+    animation.fillMode = .backwards
+    animation.speed = 1.0
+    let group = CAAnimationGroup()
+    group.animations = [animation]
+    group.duration = delay + animation.duration
+    group.speed = Float(1.0 / durationFactor)
+    group.timingFunction = CAMediaTimingFunction(name: .linear)
+    layer.add(group, forKey: key)
+}
 private let teleprompterExpandedCornerRadius: CGFloat = 40.0
 private let teleprompterBitmapMargin: CGFloat = 8.0
 private let teleprompterGlyphMargin: CGFloat = 6.0
@@ -700,6 +766,7 @@ final class ChatTeleprompterIslandNode: ASDisplayNode {
     private var isPaused: Bool = false
     private var isDragging: Bool = false
     private var scrollStartTimestamp: Double = 0.0
+    private var pendingScrollStartDelay: Double?
     private var speedFactor: CGFloat = 1.0
     /// 0 stopped, 1 at full speed: eased, so that pausing and resuming never jerk the text.
     private var motionFraction: CGFloat = 0.0
@@ -867,29 +934,51 @@ final class ChatTeleprompterIslandNode: ASDisplayNode {
         transition.updatePosition(layer: self.contentView.layer, position: CGPoint(x: frame.width * 0.5, y: geometry.expandedFrame.height * 0.5))
     }
 
-    /// Grows out of the island and, once settled, starts scrolling.
+    /// Grows out of the island, wider first and then taller, with a slight bounce; the script fades in once the
+    /// surface is most of the way open and starts scrolling once it has settled.
     func expand() {
         guard !self.isExpanded, let geometry = self.geometry else {
             return
         }
         self.isExpanded = true
 
-        self.morph(geometry: geometry, response: 0.42, dampingRatio: 0.86, duration: nil, completion: nil)
-        self.animateShadowOpacity(to: 0.25, duration: 0.25)
+        let widthSpring = teleprompterExpandWidthSpring
+        let heightSpring = teleprompterExpandHeightSpring
+        self.morph(geometry: geometry, widthSpring: widthSpring, heightSpring: heightSpring, cutAtArrival: false, completion: nil)
+        self.animateShadowOpacity(to: 0.25, duration: 0.3)
 
-        self.contentView.layer.removeAnimation(forKey: "opacity")
+        let textDelay = heightSpring.delay + heightSpring.time(toReach: teleprompterTextAppearFraction)
+        let contentLayer = self.contentView.layer
+        let contentAlpha = CGFloat(contentLayer.presentation()?.opacity ?? 0.0)
+        contentLayer.removeAnimation(forKey: "opacity")
         self.contentView.alpha = 1.0
-        self.contentView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2, delay: 0.14)
+        let fadeIn = CABasicAnimation(keyPath: "opacity")
+        fadeIn.fromValue = contentAlpha as NSNumber
+        fadeIn.toValue = 1.0 as NSNumber
+        fadeIn.duration = 0.2
+        fadeIn.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        teleprompterAddAnimation(fadeIn, to: contentLayer, key: "opacity", delay: textDelay)
+        let rise = CABasicAnimation(keyPath: "position.y")
+        rise.fromValue = teleprompterTextAppearOffset as NSNumber
+        rise.toValue = 0.0 as NSNumber
+        rise.duration = 0.28
+        rise.isAdditive = true
+        rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        teleprompterAddAnimation(rise, to: contentLayer, key: "teleprompterRise", delay: textDelay)
 
         self.motionFraction = 0.0
-        self.scrollStartTimestamp = CACurrentMediaTime() + 0.42 + teleprompterSettleDelay
+        // Counted from the first frame drawn after this call, as the animations above are: the screen presented with the
+        // surface can hold the main thread for a few hundred milliseconds before the transaction commits.
+        self.scrollStartTimestamp = .greatestFiniteMagnitude
+        self.pendingScrollStartDelay = heightSpring.delay + heightSpring.settlingTime + teleprompterSettleDelay
         let displayLink = SharedDisplayLinkDriver.shared.add(framesPerSecond: .max, { [weak self] duration in
             self?.advance(duration: duration)
         })
         self.displayLink = displayLink
     }
 
-    /// Returns into the island. The script's position is kept, so a later `expand` continues from it.
+    /// Returns into the island: the script fades out first, then the surface springs back, shorter first and then
+    /// narrower. The script's position is kept, so a later `expand` continues from it.
     func collapse(completion: @escaping () -> Void) {
         guard self.isExpanded, let geometry = self.geometry else {
             completion()
@@ -901,12 +990,11 @@ final class ChatTeleprompterIslandNode: ASDisplayNode {
 
         let contentAlpha = CGFloat(self.contentView.layer.presentation()?.opacity ?? self.contentView.layer.opacity)
         self.contentView.alpha = 0.0
-        self.contentView.layer.animateAlpha(from: contentAlpha, to: 0.0, duration: 0.12)
+        self.contentView.layer.animateAlpha(from: contentAlpha, to: 0.0, duration: teleprompterTextDisappearDuration)
 
-        self.animateShadowOpacity(to: 0.0, duration: 0.2)
-        // Reaches the island at 0.33s; the overshoot after that is smaller than the island and hidden by it, so the
-        // spring's tail can be cut without a jump.
-        self.morph(geometry: geometry, response: 0.4, dampingRatio: 0.86, duration: 0.35, completion: { [weak self] in
+        self.animateShadowOpacity(to: 0.0, duration: 0.25)
+        // Each axis stops when it first reaches the island: its bounce would be smaller than the island and hidden by it.
+        self.morph(geometry: geometry, widthSpring: teleprompterCollapseWidthSpring, heightSpring: teleprompterCollapseHeightSpring, cutAtArrival: true, completion: { [weak self] in
             guard let self, !self.isExpanded else {
                 return
             }
@@ -921,16 +1009,18 @@ final class ChatTeleprompterIslandNode: ASDisplayNode {
         layer.animate(from: previousOpacity as NSNumber, to: opacity as NSNumber, keyPath: "shadowOpacity", timingFunction: CAMediaTimingFunctionName.easeInEaseOut.rawValue, duration: duration)
     }
 
-    /// Springs the surface to its current state from wherever it is drawn now, every property on one spring.
-    private func morph(geometry: ChatTeleprompterIslandGeometry, response: Double, dampingRatio: Double, duration: Double?, completion: (() -> Void)?) {
+    /// Springs the surface to its current state from wherever it is drawn now: its width and horizontal position on one
+    /// spring, its height, vertical position and corners on another. The top edge stays where it is, since the
+    /// vertical position moves by half the height.
+    private func morph(geometry: ChatTeleprompterIslandGeometry, widthSpring: ChatTeleprompterSpring, heightSpring: ChatTeleprompterSpring, cutAtArrival: Bool, completion: (() -> Void)?) {
         struct Values {
             let position: CGPoint
-            let bounds: CGRect
+            let size: CGSize
             let cornerRadius: CGFloat
 
             init(layer: CALayer) {
                 self.position = layer.position
-                self.bounds = layer.bounds
+                self.size = layer.bounds.size
                 self.cornerRadius = layer.cornerRadius
             }
         }
@@ -942,17 +1032,16 @@ final class ChatTeleprompterIslandNode: ASDisplayNode {
 
         self.applySurfaceFrame(geometry: geometry, transition: .immediate)
 
-        let angularFrequency = 2.0 * Double.pi / response
-        func animate(layer: CALayer, keyPath: String, from: Any, to: Any) {
+        func animate(layer: CALayer, keyPath: String, from: CGFloat, to: CGFloat, spring: ChatTeleprompterSpring) {
+            let angularFrequency = 2.0 * Double.pi / spring.response
             let animation = CASpringAnimation(keyPath: keyPath)
             animation.mass = 1.0
             animation.stiffness = CGFloat(angularFrequency * angularFrequency)
-            animation.damping = CGFloat(2.0 * dampingRatio * angularFrequency)
-            animation.duration = duration ?? animation.settlingDuration
-            animation.speed = Float(1.0 / UIView.animationDurationFactor())
-            animation.fromValue = from
-            animation.toValue = to
-            layer.add(animation, forKey: keyPath)
+            animation.damping = CGFloat(2.0 * spring.dampingRatio * angularFrequency)
+            animation.duration = cutAtArrival ? spring.time(toReach: 1.0) : animation.settlingDuration
+            animation.fromValue = from as NSNumber
+            animation.toValue = to as NSNumber
+            teleprompterAddAnimation(animation, to: layer, key: keyPath, delay: spring.delay)
         }
 
         CATransaction.begin()
@@ -960,16 +1049,26 @@ final class ChatTeleprompterIslandNode: ASDisplayNode {
             CATransaction.setCompletionBlock(completion)
         }
         for (layer, previous) in zip(surfaceLayers, previousValues) {
+            layer.removeAnimation(forKey: "position")
+            layer.removeAnimation(forKey: "bounds")
             let current = Values(layer: layer)
-            animate(layer: layer, keyPath: "position", from: NSValue(cgPoint: previous.position), to: NSValue(cgPoint: current.position))
-            animate(layer: layer, keyPath: "bounds", from: NSValue(cgRect: previous.bounds), to: NSValue(cgRect: current.bounds))
-            animate(layer: layer, keyPath: "cornerRadius", from: previous.cornerRadius as NSNumber, to: current.cornerRadius as NSNumber)
+            animate(layer: layer, keyPath: "bounds.size.width", from: previous.size.width, to: current.size.width, spring: widthSpring)
+            animate(layer: layer, keyPath: "position.x", from: previous.position.x, to: current.position.x, spring: widthSpring)
+            animate(layer: layer, keyPath: "bounds.size.height", from: previous.size.height, to: current.size.height, spring: heightSpring)
+            animate(layer: layer, keyPath: "position.y", from: previous.position.y, to: current.position.y, spring: heightSpring)
+            animate(layer: layer, keyPath: "cornerRadius", from: previous.cornerRadius, to: current.cornerRadius, spring: heightSpring)
         }
-        animate(layer: contentLayer, keyPath: "position", from: NSValue(cgPoint: previousContentPosition), to: NSValue(cgPoint: contentLayer.position))
+        contentLayer.removeAnimation(forKey: "position")
+        animate(layer: contentLayer, keyPath: "position.x", from: previousContentPosition.x, to: contentLayer.position.x, spring: widthSpring)
+        animate(layer: contentLayer, keyPath: "position.y", from: previousContentPosition.y, to: contentLayer.position.y, spring: heightSpring)
         CATransaction.commit()
     }
 
     private func advance(duration: CGFloat) {
+        if let pendingScrollStartDelay = self.pendingScrollStartDelay {
+            self.pendingScrollStartDelay = nil
+            self.scrollStartTimestamp = CACurrentMediaTime() + pendingScrollStartDelay * UIView.animationDurationFactor()
+        }
         let isMoving = !self.isPaused && !self.isDragging && CACurrentMediaTime() >= self.scrollStartTimestamp
         if self.isDragging {
             self.motionFraction = 0.0
